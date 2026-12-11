@@ -1,0 +1,203 @@
+{
+  "policy_version": "POL-HR-REIMB-2026",
+  "usd_to_inr": 87,
+  "hr_escalation_email": "hr-reimbursements@company.com",
+  "corporate_expense_categories": {
+    "INTERCITY_TRAVEL": {
+      "label": "Intercity Travel / TA",
+      "covers": ["flights", "train tickets", "intercity buses", "personal-vehicle mileage/fuel"],
+      "rule": "RULE_TA_ACTUALS",
+      "reimbursement": "Actuals against valid tickets, boarding passes, or fuel bills; flag Company Travel Desk Direct Booking."
+    },
+    "ACCOMMODATION": {
+      "label": "Accommodation / Lodging",
+      "covers": ["hotel rooms", "guesthouses", "short-term serviced apartments"],
+      "rule": "RULE_LODGING_CAP",
+      "reimbursement": "Per-night cap by employee grade and city tier, excluding GST; approve up to cap and record excess as non_reimbursable_amount; flag direct company bookings."
+    },
+    "DAILY_ALLOWANCE": {
+      "label": "Daily Allowance / DA / Per Diem",
+      "covers": ["daily meals", "tips", "bottled water", "minor local transit"],
+      "rule": "RULE_DA_PER_DIEM",
+      "reimbursement": "Fixed daily grade/city rate; deduct alcohol/IMFL and tobacco before applying the cap."
+    },
+    "LOCAL_CONVEYANCE": {
+      "label": "Local Conveyance",
+      "covers": ["airport/station transfers", "metro/auto", "client-site Uber/Ola", "fuel", "tolls", "parking"],
+      "rule": "RULE_LOCAL_CONVEYANCE",
+      "reimbursement": "Actuals with valid completed-trip receipt, date, and route/trip details; flag booking screenshots."
+    },
+    "INCIDENTALS": {
+      "label": "Out-of-Pocket / Incidentals",
+      "covers": ["multi-day laundry", "business phone/internet", "event/conference fees", "urgent client entertainment"],
+      "rule": "RULE_INCIDENTALS",
+      "reimbursement": "Valid GST/tax invoice within policy limits; laundry is ineligible for trips under 2 days; invoices above ₹2,500 require GSTIN under RULE_04_GST_COMPLIANCE."
+    }
+  },
+  "standardized_reimbursement_defaults": {
+    "accommodation_inr_per_night_excluding_gst": {
+      "ASSOCIATE": {"METRO": 4500, "NON_METRO": 2500},
+      "MANAGER": {"METRO": 6000, "NON_METRO": 4000}
+    },
+    "daily_allowance_inr_per_day": {
+      "ASSOCIATE": {"METRO": 1000, "NON_METRO": 600},
+      "MANAGER": {"METRO": 3000, "NON_METRO": 1800}
+    }
+  },
+  "grades": ["L1", "L2", "L3", "L4", "L5"],
+  "city_tiers": {
+    "tier_1": [
+      "mumbai", "delhi", "new delhi", "bengaluru", "bangalore",
+      "hyderabad", "chennai", "kolkata", "gurugram", "gurgaon", "noida"
+    ],
+    "tier_2": [
+      "pune", "ahmedabad", "jaipur", "chandigarh", "kochi", "lucknow",
+      "indore", "surat", "nagpur", "coimbatore", "bhubaneswar", "vadodara",
+      "visakhapatnam"
+    ],
+    "tier_3_default": true
+  },
+  "deadlines_days": {
+    "domestic": {
+      "days": 30,
+      "section": "Policy §1.2",
+      "late_approval": "VP/CHRO and Finance Controller approval required (forfeited after 90 days)"
+    },
+    "international": {
+      "days": 45,
+      "section": "Policy §1.2",
+      "late_approval": "VP/CHRO and Finance Controller approval required (forfeited after 90 days)"
+    },
+    "telecom": {
+      "days": 30,
+      "section": "Policy §1.2",
+      "late_approval": "VP/CHRO and Finance Controller approval required"
+    }
+  },
+  "hotel_limits": {
+    "domestic_inr_per_night": {
+      "section": "Policy §2.1",
+      "requirement": "with a valid GST invoice",
+      "limits": {
+        "L1": {"tier_1": 3000, "tier_2": 2400, "tier_3": 1800},
+        "L2": {"tier_1": 4000, "tier_2": 3100, "tier_3": 2400},
+        "L3": {"tier_1": 5200, "tier_2": 3900, "tier_3": 3000},
+        "L4": {"tier_1": 7500, "tier_2": 5800, "tier_3": 4500},
+        "L5": {"tier_1": 11000, "tier_2": 8500, "tier_3": 6500}
+      }
+    },
+    "international_usd_per_night": {
+      "section": "Policy §4.1",
+      "requirement": "with a valid hotel folio/tax invoice",
+      "high_cost_surge_pct": 25,
+      "limits": {
+        "L1": {"usd": 100, "inr": 8700},
+        "L2": {"usd": 120, "inr": 10440},
+        "L3": {"usd": 150, "inr": 13050},
+        "L4": {"usd": 200, "inr": 17400},
+        "L5": {"usd": 280, "inr": 24360}
+      }
+    }
+  },
+  "meal_limits": {
+    "domestic_inr_per_day": {
+      "section": "Policy §2.2",
+      "requirement": "with itemized bills (reduced 25% per complimentary hotel/conference meal)",
+      "limits": {
+        "L1": 800,
+        "L2": 1000,
+        "L3": 1300,
+        "L4": 1800,
+        "L5": 2500
+      }
+    },
+    "international_usd_per_day": {
+      "section": "Policy §4.2",
+      "requirement": "covering meals, local tips, and bottled water",
+      "limits": {
+        "L1": {"usd": 45, "inr": 3915},
+        "L2": {"usd": 55, "inr": 4785},
+        "L3": {"usd": 70, "inr": 6090},
+        "L4": {"usd": 90, "inr": 7830},
+        "L5": {"usd": 120, "inr": 10440}
+      }
+    }
+  },
+  "telecom_limits_inr_per_month": {
+    "section": "Policy §3.1",
+    "internet": {
+      "L1": 1200, "L2": 1200, "L3": 1200, "L4": 1200, "L5": 1200
+    },
+    "mobile": {
+      "L1": 800, "L2": 800, "L3": 800, "L4": 1500, "L5": 1500
+    },
+    "requirement": "against itemized ISP/carrier invoices excluding OTT add-ons"
+  },
+  "local_conveyance": {
+    "section": "Policy §2.3",
+    "car_mileage_inr_per_km": 12,
+    "two_wheeler_mileage_inr_per_km": 6,
+    "airport_transfer_tier1_cap_inr": 1500,
+    "airport_transfer_tier2_3_cap_inr": 1000,
+    "self_certified_cash_limit_per_item_inr": 500,
+    "self_certified_cash_cap_per_trip_inr": 1500
+  },
+  "flight_and_rail": {
+    "section": "Policy §2.4",
+    "air": {
+      "L1": "Economy Class",
+      "L2": "Economy Class",
+      "L3": "Economy Class",
+      "L4": "Economy Class (<3h) or Premium Economy (>=3h)",
+      "L5": "Economy/Premium Economy; Business Class for flights >4h or with CEO approval"
+    },
+    "rail": {
+      "L1": "AC 3-Tier / AC Chair Car",
+      "L2": "AC 3-Tier / AC Chair Car",
+      "L3": "AC 2-Tier / Executive Chair Car",
+      "L4": "AC 2-Tier / Executive Chair Car",
+      "L5": "AC 2-Tier / Executive Chair Car"
+    }
+  },
+  "allowances": {
+    "wfh_ergonomic_setup": {
+      "section": "Policy §3.2",
+      "amount_inr": 15000,
+      "frequency_months": 24,
+      "eligibility": "Confirmed full-time employees post-probation with a valid GST invoice"
+    },
+    "relocation_inr": {
+      "section": "Policy §3.3",
+      "limits": {"L1": 35000, "L2": 35000, "L3": 55000, "L4": 85000, "L5": 85000},
+      "transit_hotel_days": 14,
+      "clawback_months": 12
+    },
+    "certification_upskilling": {
+      "section": "Policy §6.1",
+      "annual_cap_inr": 25000,
+      "requirement": "Manager pre-approval, valid tax invoice, and passing/completion certificate"
+    },
+    "client_entertainment": {
+      "section": "Policy §6.2",
+      "per_attendee_cap_inr": 1500,
+      "requirement": "Manager pre-approval, attendee list, itemized GST bill, non-alcoholic items only"
+    },
+    "international_laundry": {
+      "section": "Policy §4.3",
+      "usd_per_day": 15,
+      "inr_per_day": 1305,
+      "min_days": 2
+    }
+  },
+  "exclusions": {
+    "section": "Policy §5.1",
+    "items": {
+      "alcohol": "Alcoholic beverages, tobacco, vaping products, or bar charges are strictly non-reimbursable.",
+      "minibar": "Hotel mini-bar purchases, pay-per-view movies, spa/gym treatments, and salon expenses are strictly non-reimbursable.",
+      "fines": "Traffic violations, parking tickets, speeding fines, and towing penalties are strictly non-reimbursable.",
+      "family_travel": "Personal travel extensions and family/spouse/pet travel or companion surcharges are strictly non-reimbursable.",
+      "short_laundry": "Laundry expenses on trips shorter than 2 days are non-reimbursable.",
+      "ott": "OTT streaming subscriptions (e.g., Netflix, Prime) and personal gifts are strictly non-reimbursable."
+    }
+  }
+}

@@ -1,0 +1,51 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+backend/.venv/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Local Vector Store, SQLite DB & Model Caches
+*.db
+*.sqlite
+*.sqlite3
+data/storage/*
+!data/storage/.gitkeep
+eval/results/*.csv
+eval/results/*.json
+eval/results/*.png
+!eval/results/.gitkeep
+.chroma/
+flashrank_cache/
+
+# Node / Frontend (if present)
+frontend/node_modules/
+frontend/.next/
+
+# Logs & OS
+*.log
+logs/
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/

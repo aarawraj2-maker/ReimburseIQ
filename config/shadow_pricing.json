@@ -1,0 +1,33 @@
+{
+  "currency": "INR",
+  "usd_to_inr_rate": 87.0,
+  "description": "Shadow FinOps unit pricing in INR per stage/model for cost-governance telemetry.",
+  "fixed_stage_costs_inr": {
+    "pii_and_slots": 0.0,
+    "semantic_cache_lookup": 0.0002,
+    "semantic_cache_hit_total": 0.0002,
+    "rules_engine": 0.0,
+    "hybrid_retrieval": 0.0006,
+    "vector_only_retrieval_naive": 0.0012,
+    "flashrank_rerank": 0.0025,
+    "hr_fallback": 0.0
+  },
+  "llm_token_rates_inr_per_1k": {
+    "small_llm": {
+      "input": 0.012,
+      "output": 0.036,
+      "target_avg_query_inr": 0.02
+    },
+    "large_llm": {
+      "input": 0.11,
+      "output": 0.33,
+      "target_avg_query_inr": 0.50
+    }
+  },
+  "naive_baseline_reference": {
+    "description": "Typical cost of unoptimized RAG (top-10 vector + unconditional FlashRank + full history + Large LLM).",
+    "typical_input_tokens": 3900,
+    "typical_output_tokens": 210,
+    "typical_total_inr": 0.502
+  }
+}
