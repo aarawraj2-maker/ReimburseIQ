@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     API_PORT: int = 8000
     API_BASE_URL: str = "http://localhost:8000"
     HR_ESCALATION_EMAIL: str = "hr-reimbursements@company.com"
+    AUTH_SECRET: str = ""
 
     # LLM API Keys (100% Free Tier)
     GEMINI_API_KEY: str = ""

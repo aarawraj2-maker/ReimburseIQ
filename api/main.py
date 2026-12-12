@@ -11,9 +11,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from config.settings import get_settings
+from src.assistant_context import build_employee_assistant_context
 from src.audit_engine import ExpenseAuditEngine, get_sample_receipts
+from src.auth import AuthSession, create_access_token, verify_access_token
 from src.pipeline import ReimburseIQPipeline
-from src.te_assistant import ConversationalTEAssistant, TEChatRequest, TEChatResponse
+from src.te_assistant import ConversationalTEAssistant, TEChatRequest, TEChatResponse, TEContext
 from src.schemas import (
     AdminPolicyConfig,
     AuditClaimRecord,
@@ -283,3 +285,107 @@ def get_employee_profile_endpoint(employee_id: str) -> dict[str, Any]:
     if not prof:
         raise HTTPException(status_code=404, detail=f"Employee {employee_id} not found")
     return {"profile": prof}
+
+
+# ==============================================================================
+# Signed-Token Auth & Scoped Employee Profile / Claims / Grounded Assistant
+# ==============================================================================
+
+
+class AuthLoginRequest(BaseModel):
+    user_id: str
+    pin: str
+    role: str = "EMPLOYEE"
+
+
+class EmployeeProfileSelfUpdate(BaseModel):
+    employee_level: str | None = None
+    base_city: str | None = None
+    department: str | None = None
+
+
+class EmployeeAssistantQuery(BaseModel):
+    query: str
+    context: TEContext | None = None
+
+
+def _require_auth_session(authorization: str | None = Header(default=None)) -> AuthSession:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing or invalid Bearer token.")
+    token = authorization.split(" ", 1)[1].strip()
+    session = verify_access_token(token)
+    if session is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired session token.")
+    return session
+
+
+@app.post("/auth/login")
+def auth_login(body: AuthLoginRequest) -> dict[str, Any]:
+    uid = body.user_id.strip().upper()
+    role_req = body.role.strip().upper()
+    if not uid or not body.pin.strip():
+        raise HTTPException(status_code=400, detail="User ID and PIN are required.")
+
+    if role_req == "HR_ADMIN":
+        if uid != "HR-ADMIN-01" or body.pin.strip() != "admin123":
+            raise HTTPException(status_code=401, detail="Invalid HR Admin credentials.")
+        token = create_access_token(uid, "HR_ADMIN")
+        return {"access_token": token, "token_type": "bearer", "user_id": uid, "role": "HR_ADMIN", "profile": None}
+
+    prof = get_audit_engine().get_employee_profile(uid)
+    if not prof:
+        raise HTTPException(status_code=401, detail="Unknown employee ID.")
+    token = create_access_token(uid, "EMPLOYEE")
+    return {"access_token": token, "token_type": "bearer", "user_id": uid, "role": "EMPLOYEE", "profile": prof}
+
+
+@app.get("/employee/me")
+def employee_get_me(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    session = _require_auth_session(authorization)
+    prof = get_audit_engine().get_employee_profile(session.user_id)
+    if not prof:
+        raise HTTPException(status_code=404, detail="Authenticated employee profile not found.")
+    return {"profile": prof}
+
+
+@app.patch("/employee/me")
+def employee_update_me(
+    body: EmployeeProfileSelfUpdate,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    session = _require_auth_session(authorization)
+    if session.role != "EMPLOYEE":
+        raise HTTPException(status_code=403, detail="Only employees can update their own employee profile.")
+    try:
+        updated = get_audit_engine().update_own_profile(
+            employee_id=session.user_id,
+            employee_level=body.employee_level,
+            base_city=body.base_city,
+            department=body.department,
+        )
+        return {"profile": updated}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/employee/claims", response_model=list[AuditClaimRecord])
+def employee_list_own_claims(authorization: str | None = Header(default=None)) -> list[AuditClaimRecord]:
+    session = _require_auth_session(authorization)
+    return get_audit_engine().list_claims(employee_id=session.user_id)
+
+
+@app.post("/employee/assistant", response_model=TEChatResponse)
+def employee_grounded_assistant(
+    body: EmployeeAssistantQuery,
+    authorization: str | None = Header(default=None),
+) -> TEChatResponse:
+    session = _require_auth_session(authorization)
+    engine = get_audit_engine()
+    grounded = build_employee_assistant_context(engine, session.user_id, body.query)
+    return ConversationalTEAssistant(llm_client=get_pipeline().llm).reply_grounded(
+        body.query,
+        grounded,
+        base_ctx=body.context,
+    )

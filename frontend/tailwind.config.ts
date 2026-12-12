@@ -56,6 +56,7 @@ const config: Config = {
       fontFamily: {
         sans: ["var(--font-inter)", "system-ui", "sans-serif"],
         mono: ["var(--font-jetbrains-mono)", "monospace"],
+        ubuntu: ["Ubuntu", "ui-sans-serif", "system-ui", "sans-serif"],
       },
     },
   },

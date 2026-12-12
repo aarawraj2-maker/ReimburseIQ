@@ -224,6 +224,9 @@ class TEChatResponse(BaseModel):
     city_resolved: str | None = None
     city_tier: str | None = None
     grade: str
+    used_saved_profile: bool = False
+    used_claim_ids: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
 
 
 def resolve_city(city_raw: str) -> tuple[str, str]:
@@ -384,6 +387,7 @@ class ConversationalTEAssistant:
             eff_tier = tier or "Tier 1"
             eff_city = city or "Bengaluru"
             lvl_caps = _get_caps_for_grade_and_tier(grade, eff_tier, ctx.live_policy_config)
+            assumptions_list = [] if city else ["Defaulted active city to Bengaluru (Tier 1) because no base city was provided."]
             return TEChatResponse(
                 answer=(
                     f"Your company-assigned employee level is **{grade}** "
@@ -395,6 +399,7 @@ class ConversationalTEAssistant:
                 city_resolved=eff_city,
                 city_tier=eff_tier,
                 grade=grade,
+                assumptions=assumptions_list,
             )
 
         if _looks_like_gibberish(q) or (not has_te_intent and not has_amount and not city_match and not new_grade):
@@ -720,3 +725,100 @@ class ConversationalTEAssistant:
             city_tier=tier,
             grade=grade,
         )
+
+    def reply_grounded(
+        self,
+        query: str,
+        grounded: Any,
+        base_ctx: TEContext | None = None,
+    ) -> TEChatResponse:
+        """Answer using verified server-side employee profile & minimal relevant claims."""
+        ctx = base_ctx.model_copy(deep=True) if base_ctx else TEContext()
+        assumptions: list[str] = []
+
+        if grounded.used_saved_profile:
+            if grounded.employee_level:
+                ctx.employee_grade = grounded.employee_level
+            else:
+                assumptions.append("No saved employee grade found; defaulted to Associate.")
+            if grounded.base_city and not ctx.active_city:
+                canon, tier = resolve_city(grounded.base_city)
+                ctx.active_city = canon
+                ctx.active_tier = tier
+        else:
+            assumptions.append("No saved employee profile found.")
+
+        if grounded.live_policy_config:
+            ctx.live_policy_config = grounded.live_policy_config
+
+        low = query.lower()
+        asks_claims = any(
+            k in low
+            for k in ("my claim", "my claims", "flagged", "deducted", "rejected", "approved", "spent", "clm-")
+        )
+        if asks_claims and not any(k in low for k in ("ignore policy", "bypass policy", "override policy", "falsify")):
+            rel = grounded.relevant_claims
+            if not rel:
+                if grounded.total_employee_claims == 0:
+                    ans = (
+                        "You have **0 saved claims** in your account so far. "
+                        "Submit a receipt in **Travel Audit Workspace** or attach one here to start."
+                    )
+                else:
+                    ans = (
+                        f"I found **{grounded.total_employee_claims}** saved claim(s) in your account, "
+                        f"but none matched that specific filter. Try naming the category (hotel, meal, cab) or Claim ID (`CLM-...`)."
+                    )
+                return TEChatResponse(
+                    answer=ans,
+                    context=ctx,
+                    city_resolved=ctx.active_city,
+                    city_tier=ctx.active_tier,
+                    grade=ctx.employee_grade,
+                    used_saved_profile=grounded.used_saved_profile,
+                    used_claim_ids=[],
+                    assumptions=assumptions,
+                )
+
+            tot_c = sum(c["total_amount"] for c in rel)
+            tot_a = sum(c["approved_amount"] for c in rel)
+            tot_d = sum(c["deducted_amount"] for c in rel)
+            lines = []
+            for c in rel:
+                rules = ", ".join(f"`[{r}]`" for r in c.get("triggered_rules") or []) or "`[POLICY_PASS]`"
+                lines.append(
+                    f"- **{c['claim_id']}** ({c['merchant_name']}, {c['category']}, {c['date'] or '—'}): "
+                    f"**{c['status']}** · Claimed ₹{c['total_amount']:,.2f}, Approved ₹{c['approved_amount']:,.2f}, "
+                    f"Deducted ₹{c['deducted_amount']:,.2f} {rules}"
+                )
+            prov = (
+                f"\n\n*(Based on your saved profile: Grade **{ctx.employee_grade}**, "
+                f"Base City **{ctx.active_city or 'Unset'}** · {len(rel)} relevant claim record(s) retrieved)*"
+            )
+            ans = (
+                f"**Relevant Claim Summary ({len(rel)} of {grounded.total_employee_claims} saved claim(s)):**\n"
+                f"- **Subtotal Claimed:** ₹{tot_c:,.2f} | **Approved:** ₹{tot_a:,.2f} | **Deducted:** ₹{tot_d:,.2f}\n"
+                + "\n".join(lines)
+                + prov
+            )
+            return TEChatResponse(
+                answer=ans,
+                context=ctx,
+                city_resolved=ctx.active_city,
+                city_tier=ctx.active_tier,
+                grade=ctx.employee_grade,
+                used_saved_profile=grounded.used_saved_profile,
+                used_claim_ids=list(grounded.retrieved_claim_ids),
+                assumptions=assumptions,
+            )
+
+        res = self.reply(TEChatRequest(query=query, context=ctx))
+        res.used_saved_profile = grounded.used_saved_profile
+        res.used_claim_ids = list(grounded.retrieved_claim_ids)
+        res.assumptions = list(dict.fromkeys(res.assumptions + assumptions))
+        if grounded.used_saved_profile and "based on your saved profile" not in res.answer.lower():
+            res.answer += (
+                f"\n\n*(Saved profile applied: Grade **{ctx.employee_grade}**, "
+                f"Base City **{ctx.active_city or 'Unset'}**)*"
+            )
+        return res

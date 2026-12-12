@@ -32,6 +32,8 @@ from src.audit_engine import (
     map_city_to_tier,
     preprocess_receipt_image,
 )
+from src.auth import create_access_token, verify_access_token
+from src.assistant_context import build_employee_assistant_context
 from src.pipeline import ReimburseIQPipeline
 from src.schemas import AdminPolicyConfig, AuditSubmitRequest, HumanReviewAction, QueryRequest
 from src.te_assistant import ConversationalTEAssistant, TEChatRequest, TEContext
@@ -569,6 +571,56 @@ def fetch_employee_profile(employee_id: str) -> dict | None:
     return _get_local_audit_engine().get_employee_profile(employee_id)
 
 
+def update_own_profile_api(token: str, payload: dict) -> tuple[dict | None, str | None]:
+    try:
+        resp = requests.patch(
+            f"{API_BASE_URL}/employee/me",
+            json=payload,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=5,
+        )
+        if resp.status_code == 200:
+            return resp.json().get("profile"), None
+        detail = resp.json().get("detail", f"HTTP {resp.status_code}")
+        return None, str(detail)
+    except Exception:
+        sess = verify_access_token(token)
+        if not sess:
+            return None, "Invalid or expired session token."
+        try:
+            prof = _get_local_audit_engine().update_own_profile(
+                employee_id=sess.user_id,
+                employee_level=payload.get("employee_level"),
+                base_city=payload.get("base_city"),
+                department=payload.get("department"),
+            )
+            return prof, None
+        except Exception as exc:
+            return None, str(exc)
+
+
+def grounded_te_assistant(token: str, query: str, ctx: dict) -> tuple[dict | None, str | None]:
+    try:
+        resp = requests.post(
+            f"{API_BASE_URL}/employee/assistant",
+            json={"query": query, "context": ctx},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            return resp.json(), None
+        detail = resp.json().get("detail", f"HTTP {resp.status_code}")
+        return None, str(detail)
+    except Exception:
+        sess = verify_access_token(token)
+        if not sess:
+            return None, "Authentication required: invalid or missing session token."
+        eng = _get_local_audit_engine()
+        grounded = build_employee_assistant_context(eng, sess.user_id, query)
+        res = ConversationalTEAssistant().reply_grounded(query, grounded, base_ctx=TEContext(**ctx))
+        return res.model_dump(), None
+
+
 def _status_badge(status: str) -> str:
     cls = {
         "APPROVED": "badge-approved",
@@ -620,11 +672,14 @@ def _build_roi_pdf(roi: dict) -> bytes:
 def _init_session() -> None:
     defaults = {
         "authenticated": False,
+        "auth_token": "",
         "user_role": None,  # "EMPLOYEE" or "HR_ADMIN"
         "user_name": "",
         "user_id": "",
         "employee_level": "L4",
         "employee_level_label": "L4 (Senior Manager)",
+        "base_city": "Bengaluru",
+        "department": "Engineering",
         "trip_city": "Bengaluru",
         "city_tier": "TIER_1",
         "trip_name": "Bengaluru Client Visit - 3 Days",
@@ -667,24 +722,55 @@ def _login_user(role: str, name: str, user_id: str, level: str = "L4") -> None:
     eff_name = name
     eff_level = level
     eff_label = level_names.get(level, "L4 (Senior Manager)")
-    if role == "EMPLOYEE":
-        prof = fetch_employee_profile(user_id)
-        if prof:
-            eff_name = prof.get("employee_name") or name
-            eff_level = prof.get("employee_level") or level
-            eff_label = prof.get("employee_label") or level_names.get(eff_level, eff_label)
+    eff_city = "Bengaluru"
+    eff_dept = "Engineering"
+    token = ""
+
+    try:
+        resp = requests.post(
+            f"{API_BASE_URL}/auth/login",
+            json={"user_id": user_id, "pin": "1234" if role == "EMPLOYEE" else "admin123", "role": role},
+            timeout=5,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            token = data.get("access_token", "")
+            prof = data.get("profile")
+            if prof:
+                eff_name = prof.get("employee_name") or name
+                eff_level = prof.get("employee_level") or level
+                eff_label = prof.get("employee_label") or level_names.get(eff_level, eff_label)
+                eff_city = prof.get("base_city") or eff_city
+                eff_dept = prof.get("department") or eff_dept
+    except Exception:
+        pass
+
+    if not token:
+        token = create_access_token(user_id, "HR_ADMIN" if role == "HR_ADMIN" else "EMPLOYEE")
+        if role == "EMPLOYEE":
+            prof = fetch_employee_profile(user_id)
+            if prof:
+                eff_name = prof.get("employee_name") or name
+                eff_level = prof.get("employee_level") or level
+                eff_label = prof.get("employee_label") or level_names.get(eff_level, eff_label)
+                eff_city = prof.get("base_city") or eff_city
+                eff_dept = prof.get("department") or eff_dept
 
     st.session_state.authenticated = True
+    st.session_state.auth_token = token
     st.session_state.user_role = role
     st.session_state.user_name = eff_name
     st.session_state.user_id = user_id
     st.session_state.employee_level = eff_level
     st.session_state.employee_level_label = eff_label
+    st.session_state.base_city = eff_city
+    st.session_state.department = eff_dept
     st.session_state.te_context["employee_grade"] = eff_level
 
 
 def _logout_user() -> None:
     st.session_state.authenticated = False
+    st.session_state.auth_token = ""
     st.session_state.user_role = None
     st.session_state.user_name = ""
     st.session_state.user_id = ""
@@ -789,6 +875,8 @@ if not is_admin and st.session_state.user_id:
         st.session_state.user_name = _live_prof.get("employee_name") or st.session_state.user_name
         st.session_state.employee_level = _live_prof.get("employee_level") or st.session_state.employee_level
         st.session_state.employee_level_label = _live_prof.get("employee_label") or st.session_state.employee_level_label
+        st.session_state.base_city = _live_prof.get("base_city") or st.session_state.base_city
+        st.session_state.department = _live_prof.get("department") or st.session_state.department
         st.session_state.te_context["employee_grade"] = st.session_state.employee_level
 
 with st.sidebar:
@@ -1316,6 +1404,32 @@ if not is_admin:
 
             st.markdown("</div>", unsafe_allow_html=True)
 
+        # Employee Self-Service Profile Editor (Grade, Base City & Department)
+        with st.expander("My Profile (Grade, Base City & Department)", expanded=False):
+            p1, p2, p3, p4 = st.columns([0.9, 1.3, 1.3, 0.9])
+            lv_list = ["L1", "L2", "L3", "L4", "L5"]
+            cur_lv_idx = lv_list.index(st.session_state.employee_level) if st.session_state.employee_level in lv_list else 3
+            new_emp_lv = p1.selectbox("Grade", lv_list, index=cur_lv_idx, key="self_prof_lv")
+            new_emp_city = p2.text_input("Base City", value=st.session_state.base_city, key="self_prof_city")
+            new_emp_dept = p3.text_input("Department", value=st.session_state.department, key="self_prof_dept")
+            if p4.button("Save Profile", key="self_prof_save", type="primary", width="stretch"):
+                upd_prof, err_msg = update_own_profile_api(
+                    st.session_state.auth_token,
+                    {
+                        "employee_level": new_emp_lv,
+                        "base_city": new_emp_city,
+                        "department": new_emp_dept,
+                    },
+                )
+                if err_msg:
+                    st.error(f"Could not update profile: {err_msg}")
+                elif upd_prof:
+                    st.session_state.employee_level = upd_prof["employee_level"]
+                    st.session_state.base_city = upd_prof["base_city"]
+                    st.session_state.department = upd_prof["department"]
+                    st.success("Profile updated.")
+                    st.rerun()
+
     # --- Tab 2: AI Reimbursement (Single Clean Balanced Full-Box Layout) ------
     with tab_chat:
         st.markdown("#### AI Reimbursement")
@@ -1559,18 +1673,22 @@ if not is_admin:
                     )
                 else:
                     te_ctx = dict(st.session_state.te_context)
-                    te_ctx["employee_grade"] = level
-                    te_ctx["active_trip_claims"] = claims_now
-                    te_ctx["live_policy_config"] = pol
-                    te_res = te_chat_assistant(q_input, te_ctx)
-                    st.session_state.te_context = te_res["context"]
-                    st.session_state.chat_messages.append(
-                        {
-                            "role": "assistant",
-                            "content": te_res["answer"],
-                            "meta": f"T&E Copilot · Grade: {level} · City: {te_res['city_resolved'] or 'Pending'} ({te_res['city_tier'] or '—'}) · ₹0.0000",
-                        }
-                    )
+                    te_res, err_msg = grounded_te_assistant(st.session_state.auth_token, q_input, te_ctx)
+                    if err_msg or not te_res:
+                        st.error(f"Assistant error: {err_msg or 'Could not load grounded employee context.'}")
+                    else:
+                        st.session_state.te_context = te_res["context"]
+                        c_ids = te_res.get("used_claim_ids") or []
+                        src_note = f"Saved Profile ({te_res['grade']})" if te_res.get("used_saved_profile") else f"Grade: {level}"
+                        if c_ids:
+                            src_note += f" · {len(c_ids)} claim(s)"
+                        st.session_state.chat_messages.append(
+                            {
+                                "role": "assistant",
+                                "content": te_res["answer"],
+                                "meta": f"T&E Copilot · {src_note} · City: {te_res['city_resolved'] or 'Pending'} ({te_res['city_tier'] or '—'}) · ₹0.0000",
+                            }
+                        )
                 st.rerun()
 
 

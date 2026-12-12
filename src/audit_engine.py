@@ -1097,9 +1097,13 @@ class ExpenseAuditEngine:
         self,
         trip_id: str | None = None,
         only_human_review: bool = False,
+        employee_id: str | None = None,
     ) -> list[AuditClaimRecord]:
         sql = "SELECT * FROM expense_claims WHERE 1=1"
         params: list[Any] = []
+        if employee_id:
+            sql += " AND UPPER(TRIM(employee_id)) = UPPER(TRIM(?))"
+            params.append(employee_id)
         if trip_id:
             sql += " AND trip_id = ?"
             params.append(trip_id)
@@ -1281,14 +1285,14 @@ class ExpenseAuditEngine:
             if cnt > 0:
                 return
             seed_rows = [
-                ("EMP-1042", "Aarav Sharma", "L4 (Senior Manager)", "L4", "Engineering"),
-                ("EMP-1088", "Rohan Verma", "L3 (Team Lead)", "L3", "Product"),
-                ("EMP-1104", "Meera Iyer", "L2 (Associate)", "L2", "Sales"),
+                ("EMP-1042", "Aarav Sharma", "L4 (Senior Manager)", "L4", "Bengaluru", "Engineering"),
+                ("EMP-1088", "Rohan Verma", "L3 (Team Lead)", "L3", "Mumbai", "Product"),
+                ("EMP-1104", "Meera Iyer", "L2 (Associate)", "L2", "Pune", "Sales"),
             ]
             conn.executemany(
                 """
-                INSERT INTO employee_profiles (employee_id, employee_name, employee_label, employee_level, department)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO employee_profiles (employee_id, employee_name, employee_label, employee_level, base_city, department)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 seed_rows,
             )
@@ -1296,7 +1300,7 @@ class ExpenseAuditEngine:
     def get_employee_profile(self, employee_id: str) -> dict[str, Any] | None:
         with self.db.connect() as conn:
             row = conn.execute(
-                "SELECT employee_id, employee_name, employee_label, employee_level, department, updated_at FROM employee_profiles WHERE employee_id = ?",
+                "SELECT employee_id, employee_name, employee_label, employee_level, base_city, department, updated_at FROM employee_profiles WHERE employee_id = ?",
                 (employee_id,),
             ).fetchone()
         return dict(row) if row else None
@@ -1306,9 +1310,73 @@ class ExpenseAuditEngine:
             raise PermissionError("HR_ADMIN role required to view employee directory.")
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT employee_id, employee_name, employee_label, employee_level, department, updated_at FROM employee_profiles ORDER BY employee_id ASC"
+                "SELECT employee_id, employee_name, employee_label, employee_level, base_city, department, updated_at FROM employee_profiles ORDER BY employee_id ASC"
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def update_own_profile(
+        self,
+        employee_id: str,
+        employee_level: str | None = None,
+        base_city: str | None = None,
+        department: str | None = None,
+    ) -> dict[str, Any]:
+        """Allow an authenticated employee to update only their own approved assistant fields."""
+        updates: dict[str, str] = {}
+        if employee_level is not None:
+            lv = employee_level.strip().upper()
+            if lv not in {"L1", "L2", "L3", "L4", "L5"}:
+                raise ValueError("employee_level must be one of L1, L2, L3, L4, L5.")
+            updates["employee_level"] = lv
+        if base_city is not None:
+            raw_city = base_city.strip()
+            if not raw_city or len(raw_city) > 60:
+                raise ValueError("base_city must be between 1 and 60 characters.")
+            canon_city, _ = map_city_to_tier(raw_city)
+            updates["base_city"] = canon_city
+        if department is not None:
+            dept = department.strip()
+            if not dept or len(dept) > 60:
+                raise ValueError("department must be between 1 and 60 characters.")
+            updates["department"] = dept
+
+        if not updates:
+            raise ValueError("No valid profile fields provided.")
+
+        with self.db.connect() as conn:
+            existing = conn.execute(
+                "SELECT employee_id, employee_name, employee_label, employee_level, base_city, department FROM employee_profiles WHERE employee_id = ?",
+                (employee_id,),
+            ).fetchone()
+            if not existing:
+                raise KeyError(f"Employee {employee_id} not found")
+
+            for field, new_val in updates.items():
+                old_val = str(existing[field])
+                if old_val != new_val:
+                    conn.execute(
+                        """
+                        INSERT INTO employee_edit_logs (employee_id, edited_by, field_name, old_value, new_value)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (employee_id, employee_id, field, old_val, new_val),
+                    )
+            new_lv = updates.get("employee_level", existing["employee_level"])
+            new_city = updates.get("base_city", existing["base_city"])
+            new_dept = updates.get("department", existing["department"])
+            conn.execute(
+                """
+                UPDATE employee_profiles
+                SET employee_level = ?, base_city = ?, department = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE employee_id = ?
+                """,
+                (new_lv, new_city, new_dept, employee_id),
+            )
+            updated = conn.execute(
+                "SELECT employee_id, employee_name, employee_label, employee_level, base_city, department, updated_at FROM employee_profiles WHERE employee_id = ?",
+                (employee_id,),
+            ).fetchone()
+        return dict(updated)
 
     def update_employee_profile(
         self,
@@ -1354,7 +1422,7 @@ class ExpenseAuditEngine:
                 (clean_label, norm_level, employee_id),
             )
             updated = conn.execute(
-                "SELECT employee_id, employee_name, employee_label, employee_level, department, updated_at FROM employee_profiles WHERE employee_id = ?",
+                "SELECT employee_id, employee_name, employee_label, employee_level, base_city, department, updated_at FROM employee_profiles WHERE employee_id = ?",
                 (employee_id,),
             ).fetchone()
         return dict(updated)

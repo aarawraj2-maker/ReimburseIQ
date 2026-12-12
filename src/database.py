@@ -136,6 +136,7 @@ class DatabaseManager:
                     employee_name TEXT NOT NULL,
                     employee_label TEXT NOT NULL,
                     employee_level TEXT NOT NULL DEFAULT 'L4',
+                    base_city TEXT NOT NULL DEFAULT 'Bengaluru',
                     department TEXT NOT NULL DEFAULT 'Engineering',
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
@@ -151,3 +152,11 @@ class DatabaseManager:
                 );
                 """
             )
+            cols = {
+                r["name"]
+                for r in conn.execute("PRAGMA table_info(employee_profiles)").fetchall()
+            }
+            if "base_city" not in cols:
+                conn.execute(
+                    "ALTER TABLE employee_profiles ADD COLUMN base_city TEXT NOT NULL DEFAULT 'Bengaluru'"
+                )
