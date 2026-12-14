@@ -39,6 +39,7 @@ def sanitize_untrusted_text(text: str | None, max_len: int = 120) -> str:
 class GroundedAssistantContext:
     """Minimized, sanitized context passed to the employee T&E assistant."""
 
+    employee_name: str | None = None
     employee_level: str | None = None
     base_city: str | None = None
     department: str | None = None
@@ -153,6 +154,7 @@ def build_employee_assistant_context(
         )
 
     return GroundedAssistantContext(
+        employee_name=sanitize_untrusted_text(prof.get("employee_name"), max_len=60) if prof else None,
         employee_level=prof.get("employee_level") if prof else None,
         base_city=prof.get("base_city") if prof else None,
         department=prof.get("department") if prof else None,

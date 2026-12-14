@@ -247,12 +247,13 @@ def test_deterministic_expense_audit_engine_and_policy_rerun(tmp_path: Path):
     eng = ExpenseAuditEngine(db=db, llm_client=DeterministicMockLLMClient(get_settings()))
     samples = {s["sample_id"]: s for s in get_sample_receipts()}
 
-    # 0. PIL Image preprocessing (max edge 1600px)
+    # 0. PIL Image preprocessing (preserves resolution & format when EXIF upright)
     big_img = Image.new("RGB", (2400, 1200), color=(240, 240, 240))
     buf = io.BytesIO()
     big_img.save(buf, format="PNG")
-    proc_bytes, proc_img = preprocess_receipt_image(buf.getvalue())
-    assert max(proc_img.size) == 1600
+    proc_bytes, proc_img, proc_mime = preprocess_receipt_image(buf.getvalue())
+    assert proc_img.size == (2400, 1200)
+    assert proc_mime == "image/png"
     assert len(proc_bytes) > 0
 
     # 1. Clean Metro Hotel Invoice -> APPROVED (L3 Metro cap ₹6,000)
@@ -538,18 +539,27 @@ def test_small_expense_blurry_and_time_match_rules(tmp_path: Path):
     assert small.needs_human_review is False
     assert "RULE_SMALL_EXPENSE_LIMIT" in small.audit_result.triggered_rules
 
-    # 2. Blurry image -> "Photo is too blurry. Please upload a clear photo."
+    # 2. Blank/unreadable image raises ReceiptExtractionError (no fake ₹0 placeholder)
+    #    and blurry extraction evaluates to "Photo is too blurry. Please upload a clear photo."
+    import pytest
+    from src.audit_engine import ReceiptExtractionError, evaluate_receipt_deterministic
+    from src.schemas import AdminPolicyConfig, ExtractedReceiptData
+
     flat_img = Image.new("RGB", (400, 400), color=(210, 210, 210))
     buf = io.BytesIO()
     flat_img.save(buf, format="PNG")
-    blur_preview = engine.inspect_receipt(
-        AuditSubmitRequest(receipt_text="[Uploaded Image: blurry_receipt.png]"),
-        image_bytes=buf.getvalue(),
-        filename="blurry_receipt.png",
+    with pytest.raises(ReceiptExtractionError, match="Extraction failed"):
+        engine.inspect_receipt(
+            AuditSubmitRequest(receipt_text="[Uploaded Receipt: blurry_receipt.png]"),
+            image_bytes=buf.getvalue(),
+            filename="blurry_receipt.png",
+        )
+    blur_res, blur_msg, _ = evaluate_receipt_deterministic(
+        ExtractedReceiptData(is_blurry=True),
+        AdminPolicyConfig(),
     )
-    assert blur_preview.extracted_data.is_blurry is True
-    assert blur_preview.employee_response == "Photo is too blurry. Please upload a clear photo."
-    assert "RULE_BLURRY_PHOTO" in blur_preview.audit_result.triggered_rules
+    assert blur_msg == "Photo is too blurry. Please upload a clear photo."
+    assert "RULE_BLURRY_PHOTO" in blur_res.triggered_rules
 
     # 3. Exact GSTIN + Amount + Date + Time -> Auto-Rejected without HR
     base_claim = engine.submit_claim(
@@ -633,15 +643,21 @@ def test_hr_only_employee_management_and_audit_log():
     assert len(r_logs.json()["edits"]) >= 1
 
 
-def test_secure_grounded_employee_assistant_and_scoping(tmp_path: Path):
+def test_secure_grounded_employee_assistant_and_scoping(tmp_path: Path, monkeypatch):
     from datetime import date
     from fastapi.testclient import TestClient
-    from api.main import app, get_audit_engine
+    import api.main as api_main
+    from src.audit_engine import ExpenseAuditEngine
     from src.assistant_context import build_employee_assistant_context
     from src.schemas import AuditSubmitRequest
 
-    client = TestClient(app)
-    eng = get_audit_engine()
+    isolated_eng = ExpenseAuditEngine(
+        db=DatabaseManager(tmp_path / "test_sec_isolated.db"),
+        llm_client=DeterministicMockLLMClient(get_settings()),
+    )
+    monkeypatch.setattr(api_main, "get_audit_engine", lambda: isolated_eng)
+    client = TestClient(api_main.app)
+    eng = isolated_eng
     today_iso = date.today().isoformat()
 
     # 1. Unauthenticated or forged token must be rejected with 401
@@ -714,3 +730,71 @@ def test_secure_grounded_employee_assistant_and_scoping(tmp_path: Path):
     )
     assert override_try.status_code == 200
     assert "cannot ignore, bypass, or override" in override_try.json()["answer"].lower()
+
+    # 6. Greeting with name ("hi i am rohan") uses saved DB profile name & details
+    greet_1088 = client.post(
+        "/employee/assistant",
+        json={"query": "hi i am rohan"},
+        headers=hdr_1088,
+    )
+    assert greet_1088.status_code == 200
+    g_ans = greet_1088.json()["answer"]
+    assert "Rohan Verma" in g_ans and "L3" in g_ans and "Bengaluru" in g_ans
+
+
+def test_hotel_royal_residency_invoice_reconciliation_and_gst():
+    from datetime import date
+    from src.audit_engine import evaluate_receipt_deterministic, validate_gstin_checksum
+    from src.schemas import AdminPolicyConfig, ExtractedReceiptData, ReceiptLineItem
+
+    assert validate_gstin_checksum("29AKSPA2239F1Z5") is True
+    assert validate_gstin_checksum("22AATFN8969N1Z5") is True
+
+    extracted = ExtractedReceiptData(
+        merchant="HOTEL ROYAL RESIDENCY",
+        supplier_gstin="29AKSPA2239F1Z5",
+        buyer_gstin="22AATFN8969N1Z5",
+        invoice_no="RR/24-25/00769",
+        invoice_date="20/09/2024",
+        check_in="16/09/2024",
+        check_out="20/09/2024",
+        nights=4,
+        category="ACCOMMODATION",
+        city="Bengaluru",
+        line_items=[
+            ReceiptLineItem(date="16/09/2024", description="ROOM RENT", debit=1071.42, credit=0.0),
+            ReceiptLineItem(date="16/09/2024", description="CGST 6%", debit=64.29, credit=0.0),
+            ReceiptLineItem(date="16/09/2024", description="SGST 6%", debit=64.29, credit=0.0),
+            ReceiptLineItem(date="16/09/2024", description="HDFC CREDIT CARD", debit=0.0, credit=1200.00),
+            ReceiptLineItem(date="17/09/2024", description="ROOM RENT", debit=1071.42, credit=0.0),
+            ReceiptLineItem(date="17/09/2024", description="CGST 6%", debit=64.29, credit=0.0),
+            ReceiptLineItem(date="17/09/2024", description="SGST 6%", debit=64.29, credit=0.0),
+            ReceiptLineItem(date="18/09/2024", description="ROOM RENT", debit=1071.42, credit=0.0),
+            ReceiptLineItem(date="18/09/2024", description="CGST 6%", debit=64.29, credit=0.0),
+            ReceiptLineItem(date="18/09/2024", description="SGST 6%", debit=64.29, credit=0.0),
+            ReceiptLineItem(date="18/09/2024", description="HDFC CREDIT CARD", debit=0.0, credit=3600.00),
+            ReceiptLineItem(date="19/09/2024", description="ROOM RENT", debit=1071.42, credit=0.0),
+        ],
+        subtotal=4285.68,
+        tax_total=385.74,
+        grand_total=4800.00,
+        amount_in_words="NEGATIVE ONE HUNDRED TWENTY-NINE ONLY",
+        refund_amount=0.00,
+        extraction_confidence=0.95,
+    )
+
+    audit_res, emp_msg, needs_review = evaluate_receipt_deterministic(
+        extracted=extracted,
+        config=AdminPolicyConfig(),
+        employee_level="L1",
+        city_tier="TIER_1",
+        trip_days=4,
+        submission_date=date(2024, 9, 25),
+    )
+    assert audit_res.status == "FLAGGED"
+    assert needs_review is True
+    assert "RULE_RECONCILIATION_MISMATCH" in audit_res.triggered_rules
+    assert "128.58" in audit_res.audit_reasoning
+    assert "4,671.42" in audit_res.audit_reasoning
+    print("ROYAL_RESIDENCY_JSON:", extracted.model_dump_json(indent=2))
+    print("ROYAL_RESIDENCY_AUDIT:", audit_res.model_dump_json(indent=2))

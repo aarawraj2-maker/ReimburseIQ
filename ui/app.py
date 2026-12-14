@@ -28,6 +28,7 @@ if str(_ROOT) not in sys.path:
 from config.settings import get_settings
 from src.audit_engine import (
     ExpenseAuditEngine,
+    ReceiptExtractionError,
     get_sample_receipts,
     map_city_to_tier,
     preprocess_receipt_image,
@@ -55,7 +56,35 @@ st.markdown(
     html, body, .stApp {
         background-color: #F9F8F5;
         color: #111827;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-size: 16px;
+        line-height: 1.5;
     }
+    .stMarkdown, .stMarkdown p, .stMarkdown li, [data-testid="stChatMessageContent"] {
+        font-size: 1rem !important;
+        line-height: 1.55 !important;
+        color: #111827;
+    }
+    .stMarkdown table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 10px 0;
+        font-size: 0.92rem;
+    }
+    .stMarkdown th, .stMarkdown td {
+        padding: 8px 10px;
+        border-bottom: 1px solid #E5E7EB;
+        text-align: left;
+    }
+    .stMarkdown th {
+        font-weight: 700;
+        color: #1F2937;
+        background: #F3F4F6;
+    }
+    h1 { font-size: 1.75rem !important; line-height: 1.25 !important; }
+    h2 { font-size: 1.38rem !important; line-height: 1.3 !important; }
+    h3 { font-size: 1.18rem !important; line-height: 1.35 !important; }
+    h4 { font-size: 1.05rem !important; line-height: 1.4 !important; }
     /* Deep Forest-Green Sidebar */
     section[data-testid="stSidebar"] {
         background-color: #12261E;
@@ -885,7 +914,7 @@ with st.sidebar:
         <div class='sidebar-brand'>
           <div class='brand-mark'>r.</div>
           <div>
-            <div style='font-weight:700;font-size:1.05rem;color:#FFFFFF;line-height:1.1;'>reimburseiq</div>
+            <div style='font-weight:700;font-size:1.05rem;color:#FFFFFF;line-height:1.1;'>ReimburseIQ</div>
             <div style='font-size:0.65rem;letter-spacing:0.08em;color:#86EFAC;font-weight:600;'>EXPENSE MANAGEMENT</div>
           </div>
         </div>
@@ -908,8 +937,8 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
-    st.markdown("<div style='font-size:0.70rem;color:#9CA3AF;font-weight:700;letter-spacing:0.06em;margin:10px 0 6px 0;'>WORKSPACE ACTIONS</div>", unsafe_allow_html=True)
-    if st.button("Clear", key="sb_clear", width="stretch"):
+    st.markdown("<div style='font-size:0.75rem;color:#D1D5DB;font-weight:700;letter-spacing:0.06em;margin:10px 0 6px 0;'>QUICK ACTIONS</div>", unsafe_allow_html=True)
+    if st.button("Clear Form", key="sb_clear", width="stretch"):
         st.session_state.pending_audit = None
         st.session_state.receipt_draft = ""
         st.session_state.attached_filename = None
@@ -919,7 +948,7 @@ with st.sidebar:
         st.session_state.quick_prompt_used = False
         st.rerun()
 
-    if st.button("Auto Return", key="sb_auto_return", width="stretch"):
+    if st.button("Back to Overview", key="sb_auto_return", width="stretch"):
         st.session_state.pending_audit = None
         st.session_state.selected_claim_id = None
         st.rerun()
@@ -971,14 +1000,14 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
-    if st.button("Logout", key="sb_logout", width="stretch"):
+    if st.button("Sign Out", key="sb_logout", width="stretch"):
         _logout_user()
         st.rerun()
 
 cost_opt = True
 
 # Compact Enterprise Top Bar with Breadcrumbs, Locked Company-Assigned Level & Profile
-workspace_label = "HR & Finance Admin" if is_admin else "Travel Audit Portal"
+workspace_label = "Finance & HR Admin" if is_admin else "Expense Dashboard"
 initials = "".join(p[0] for p in st.session_state.user_name.split()[:2]).upper() or "RI"
 role_sub = "HR Admin" if is_admin else f"Employee · {st.session_state.employee_level}"
 locked_level_pill = (
@@ -1016,20 +1045,20 @@ st.markdown(
 # PORTAL 1: EMPLOYEE EXPENSE & TRAVEL AUDIT PORTAL
 # ==============================================================================
 if not is_admin:
-    st.markdown("### Travel Audit Portal")
-    st.caption("ML-powered receipt inspection, city-tier allowance checks, and live Business Trip Bundle tracking.")
+    st.markdown("### Expense Dashboard")
+    st.caption("Upload receipts, check your trip limits, and ask questions about your expenses.")
 
     active_trip_id = "TRIP-BLR-2026"
-    tab_audit, tab_chat = st.tabs(["Travel Audit Workspace", "AI Reimbursement Assistant"])
+    tab_audit, tab_chat = st.tabs(["Submit & Track", "Expense Assistant"])
 
-    # --- Tab 1: 3-Panel Travel Audit Workspace --------------------------------
+    # --- Tab 1: 3-Panel Expense Workspace ------------------------------------
     with tab_audit:
         claims_all = fetch_claims()
-        col_left, col_center, col_right = st.columns([0.92, 1.15, 1.65], gap="medium")
+        col_left, col_center, col_right = st.columns([1.05, 1.25, 1.55], gap="medium")
 
-        # === LEFT PANEL: Trip Details & Receipt Upload ========================
+        # === LEFT PANEL: Add a Receipt ========================================
         with col_left:
-            st.markdown("<div class='fintech-card'><strong style='font-size:0.95rem;'>Trip Details & Receipt Upload</strong>", unsafe_allow_html=True)
+            st.markdown("<div class='fintech-card'><strong style='font-size:1rem;'>Add a Receipt</strong>", unsafe_allow_html=True)
 
             city_choices = [
                 "Bengaluru", "Mumbai", "Delhi NCR", "Hyderabad", "Chennai", "Kolkata", "Pune", "Ahmedabad",
@@ -1117,9 +1146,9 @@ if not is_admin:
                     st.session_state.attached_size_kb = 0.0
                     st.rerun()
 
-            run_audit_clicked = st.button("Run AI Audit", type="primary", width="stretch")
+            run_audit_clicked = st.button("Check Receipt", type="primary", width="stretch")
             submit_clicked = st.button(
-                "Submit Claim",
+                "Save Expense",
                 disabled=(st.session_state.pending_audit is None),
                 width="stretch",
             )
@@ -1144,7 +1173,7 @@ if not is_admin:
                 has_txt = bool(st.session_state.receipt_draft.strip())
                 has_file = st.session_state.attached_bytes is not None
                 if not has_txt and not has_file:
-                    st.warning("Attach a receipt file or paste receipt text first.")
+                    st.warning("No receipt found. Attach a receipt file or paste the receipt text above, then click Check Receipt.")
                 else:
                     req_obj = _build_audit_req()
                     eng = _get_local_audit_engine()
@@ -1153,17 +1182,21 @@ if not is_admin:
                         if (st.session_state.attached_filename or "").lower().endswith((".png", ".jpg", ".jpeg"))
                         else None
                     )
-                    preview = eng.inspect_receipt(
-                        req_obj,
-                        image_bytes=img_b,
-                        filename=st.session_state.attached_filename or "receipt.txt",
-                    )
-                    if preview.extracted_data.is_blurry:
+                    try:
+                        preview = eng.inspect_receipt(
+                            req_obj,
+                            image_bytes=img_b,
+                            filename=st.session_state.attached_filename or "receipt.txt",
+                        )
+                        if preview.extracted_data.is_blurry:
+                            st.session_state.pending_audit = None
+                            st.error("Photo is too blurry. Please upload a clear photo.")
+                        else:
+                            st.session_state.pending_audit = preview.model_dump()
+                            st.rerun()
+                    except ReceiptExtractionError as exc:
                         st.session_state.pending_audit = None
-                        st.error("Photo is too blurry. Please upload a clear photo.")
-                    else:
-                        st.session_state.pending_audit = preview.model_dump()
-                        st.rerun()
+                        st.error(str(exc))
 
             if submit_clicked and st.session_state.pending_audit is not None:
                 req_obj = _build_audit_req()
@@ -1188,7 +1221,7 @@ if not is_admin:
 
         # === CENTER PANEL: ML Receipt Inspector ===============================
         with col_center:
-            st.markdown("<div class='fintech-card'><strong style='font-size:0.95rem;'>ML Receipt Inspector</strong>", unsafe_allow_html=True)
+            st.markdown("<div class='fintech-card'><strong style='font-size:1rem;'>Receipt Details</strong>", unsafe_allow_html=True)
 
             insp = st.session_state.pending_audit
             if insp is None and claims_all:
@@ -1196,7 +1229,7 @@ if not is_admin:
                 insp = next((c for c in claims_all if c["claim_id"] == sel_id), claims_all[0])
 
             if insp is None:
-                st.info("Attach a receipt on the left and click **Run AI Audit** to inspect.")
+                st.info("Attach a receipt on the left and click **Check Receipt** to see its breakdown.")
             else:
                 ext = insp["extracted_data"]
                 aud = insp["audit_result"]
@@ -1261,21 +1294,37 @@ if not is_admin:
                     unsafe_allow_html=True,
                 )
 
-                # 4 Automated ML Audit Checks
-                dedup_ok = "RULE_05_DUPLICATE" not in rules and "RULE_REPEAT_BILLING_ANOMALY" not in rules
-                gst_ok = "RULE_04_GST_COMPLIANCE" not in rules
-                tamper_ok = not ext.get("tampering_detected", False)
-                policy_ok = not any(r in rules for r in ("RULE_ACCOMMODATION_CAP", "RULE_DA_CAP", "RULE_RESTRICTED_ITEM", "RULE_TA_DIRECT_BILLING", "RULE_LAUNDRY_MIN_STAY"))
-
-                auth_pct = int(round(float(ext.get("authenticity_score", 0.98)) * 100))
+                # 4 Automated Audit Checks (never show "Pass" on missing input or fake tampering %)
+                cs = ext.get("check_statuses") or {}
+                tamper_lbl = cs.get("tampering") or (
+                    "Not checked"
+                    if not ext.get("tampering_detector_ran")
+                    else ("Tampered" if ext.get("tampering_detected") else "EXIF Check: Clean")
+                )
                 checks = [
-                    ("1. GSTIN, Invoice & Deduplication", "Pass" if dedup_ok else ("Flagged (Repeat)" if "RULE_REPEAT_BILLING_ANOMALY" in rules else "Duplicate Blocked")),
-                    ("2. Authenticity & GSTIN Format", "Pass" if gst_ok else "Invalid / Missing"),
-                    ("3. Document Tampering Detection", f"Original Verified ({auth_pct}%)" if tamper_ok else f"Tampered ({auth_pct}%)"),
-                    ("4. Policy & Math Compliance", "Pass" if (policy_ok and ext["math_verified"]) else "Review / Deduction"),
+                    ("1. GSTIN, Invoice & Deduplication", cs.get("dedup") or (
+                        "Not checked" if (not ext.get("invoice_number") and not ext.get("merchant_name"))
+                        else ("Duplicate Blocked" if "RULE_05_DUPLICATE" in rules else ("Flagged (Repeat)" if "RULE_REPEAT_BILLING_ANOMALY" in rules else "Pass"))
+                    )),
+                    ("2. Authenticity & GSTIN Format", cs.get("gstin") or (
+                        "Not checked" if (ext.get("total_amount", 0) <= 0 and not ext.get("gstin"))
+                        else ("Invalid / Missing" if "RULE_04_GST_COMPLIANCE" in rules else "Pass")
+                    )),
+                    ("3. Document Tampering Detection", tamper_lbl),
+                    ("4. Policy & Math Compliance", cs.get("policy") or (
+                        "Not checked" if (ext.get("total_amount", 0) <= 0 and not ext.get("line_items"))
+                        else ("Flagged" if ("RULE_MATH_CHECK" in rules or "RULE_RECONCILIATION_MISMATCH" in rules or not ext.get("math_verified")) else "Pass")
+                    )),
                 ]
                 for lbl, res_txt in checks:
-                    pill_cls = "badge-approved" if ("Pass" in res_txt or "Verified" in res_txt) else ("badge-rejected" if ("Blocked" in res_txt or "Tampered" in res_txt) else "badge-flagged")
+                    if res_txt == "Not checked":
+                        pill_cls = "badge-flagged"
+                    elif "Pass" in res_txt or "Clean" in res_txt:
+                        pill_cls = "badge-approved"
+                    elif "Blocked" in res_txt or "Tampered" in res_txt:
+                        pill_cls = "badge-rejected"
+                    else:
+                        pill_cls = "badge-flagged"
                     st.markdown(
                         f"<div style='display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #F1EFEA;font-size:0.80rem;'>"
                         f"<span style='color:#374151;'>{lbl}</span>"
@@ -1304,10 +1353,11 @@ if not is_admin:
                 if is_preview:
                     st.caption("Preview ready — click Submit Claim on the left to save to Business Trip Bundle.")
 
-                # Unobtrusive compact ML Audit Cost badge
+                # Consistent Audit Cost matching chat & ledger
+                audit_cost_val = float(insp.get("ai_cost_inr", 0.0))
                 st.markdown(
-                    f"<div style='margin-top:8px;padding-top:6px;border-top:1px dashed #E2E0D8;font-size:0.73rem;color:#6B7280;' class='mono-num'>"
-                    f"ML Audit Cost: ₹0.0002 vs Standard RAG: ₹0.5020 · <strong>99.96% saved</strong>"
+                    f"<div style='margin-top:8px;padding-top:6px;border-top:1px dashed #E2E0D8;font-size:0.78rem;color:#4B5563;' class='mono-num'>"
+                    f"Audit Cost: ₹{audit_cost_val:.2f} vs Manual: ₹{float(insp.get('manual_baseline_inr', 250.0)):,.0f}"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
@@ -1315,7 +1365,7 @@ if not is_admin:
 
         # === RIGHT PANEL: Business Trip Bundle - Claims & Audits ==============
         with col_right:
-            st.markdown("<div class='fintech-card'><strong style='font-size:0.95rem;'>Business Trip Bundle - Claims & Audits</strong>", unsafe_allow_html=True)
+            st.markdown("<div class='fintech-card'><strong style='font-size:1rem;'>Your Trip Expenses</strong>", unsafe_allow_html=True)
 
             tot_exp = sum(c["extracted_data"]["total_amount"] for c in claims_all)
             tot_app = sum(c["audit_result"]["approved_amount"] for c in claims_all if c["audit_result"]["status"] in ("APPROVED", "PARTIALLY_APPROVED"))
@@ -1323,7 +1373,7 @@ if not is_admin:
             cnt_rej = sum(1 for c in claims_all if c["audit_result"]["status"] == "REJECTED")
 
             st.markdown(
-                f"<div style='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0 12px 0;'>"
+                f"<div style='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 12px 0;'>"
                 f"<div style='background:#FFFFFF;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;'>"
                 f"<div style='font-size:0.70rem;color:#6B7280;'>Total Expense</div>"
                 f"<div class='mono-num' style='font-size:1.05rem;font-weight:700;color:#111827;'>₹{tot_exp:,.0f}</div></div>"
@@ -1404,37 +1454,11 @@ if not is_admin:
 
             st.markdown("</div>", unsafe_allow_html=True)
 
-        # Employee Self-Service Profile Editor (Grade, Base City & Department)
-        with st.expander("My Profile (Grade, Base City & Department)", expanded=False):
-            p1, p2, p3, p4 = st.columns([0.9, 1.3, 1.3, 0.9])
-            lv_list = ["L1", "L2", "L3", "L4", "L5"]
-            cur_lv_idx = lv_list.index(st.session_state.employee_level) if st.session_state.employee_level in lv_list else 3
-            new_emp_lv = p1.selectbox("Grade", lv_list, index=cur_lv_idx, key="self_prof_lv")
-            new_emp_city = p2.text_input("Base City", value=st.session_state.base_city, key="self_prof_city")
-            new_emp_dept = p3.text_input("Department", value=st.session_state.department, key="self_prof_dept")
-            if p4.button("Save Profile", key="self_prof_save", type="primary", width="stretch"):
-                upd_prof, err_msg = update_own_profile_api(
-                    st.session_state.auth_token,
-                    {
-                        "employee_level": new_emp_lv,
-                        "base_city": new_emp_city,
-                        "department": new_emp_dept,
-                    },
-                )
-                if err_msg:
-                    st.error(f"Could not update profile: {err_msg}")
-                elif upd_prof:
-                    st.session_state.employee_level = upd_prof["employee_level"]
-                    st.session_state.base_city = upd_prof["base_city"]
-                    st.session_state.department = upd_prof["department"]
-                    st.success("Profile updated.")
-                    st.rerun()
-
-    # --- Tab 2: AI Reimbursement (Single Clean Balanced Full-Box Layout) ------
+    # --- Tab 2: Expense Assistant -------------------------------------------
     with tab_chat:
-        st.markdown("#### AI Reimbursement")
+        st.markdown("#### Expense Assistant")
         st.caption(
-            f"Upload a receipt photo or ask a policy question · Company-Assigned Level: {st.session_state.employee_level} ({st.session_state.city_tier})"
+            f"Ask about your trip limits, expenses, or attach a receipt photo · Level: {st.session_state.employee_level}"
         )
 
         # Full-Width Inbox Chat Container (expands to full box height when quick prompt clicked)
@@ -1467,8 +1491,51 @@ if not is_admin:
                         st.session_state.quick_prompt_used = True
                         st.rerun()
 
-            # ChatGPT-style Unified Message Input Box with Attach Icon (📎), File Chip & Prefill
-            with st.container(border=True):
+            # WhatsApp/ChatGPT-style Sleek Unified Pill Composer
+            st.markdown(
+                """
+                <style>
+                div.st-key-pill_composer_box {
+                    background: #202C33 !important;
+                    border: 1px solid #2F3B43 !important;
+                    border-radius: 9999px !important;
+                    padding: 4px 14px !important;
+                }
+                div.st-key-pill_composer_box input,
+                div.st-key-pill_composer_box .stTextInput input,
+                div.st-key-pill_composer_box input[data-testid="stTextInputField"] {
+                    background: transparent !important;
+                    background-color: transparent !important;
+                    color: #F3F4F6 !important;
+                    border: none !important;
+                    box-shadow: none !important;
+                }
+                div.st-key-pill_composer_box input::placeholder {
+                    color: #9CA3AF !important;
+                }
+                div.st-key-pill_composer_box .react-aria-TextField,
+                div.st-key-pill_composer_box div[data-testid="stTextInputRootElement"],
+                div.st-key-pill_composer_box div[data-testid="stTextInputRootElement"] > div {
+                    background: transparent !important;
+                    background-color: transparent !important;
+                    border: none !important;
+                    box-shadow: none !important;
+                }
+                div.st-key-pill_composer_box button[data-testid="stPopoverButton"] {
+                    background: transparent !important;
+                    border: none !important;
+                    color: #E5E7EB !important;
+                }
+                div.st-key-pill_composer_box button[data-testid="stPopoverButton"] svg,
+                div.st-key-pill_composer_box button[data-testid="stPopoverButton"] span {
+                    color: #E5E7EB !important;
+                    fill: #E5E7EB !important;
+                }
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+            with st.container(border=True, key="pill_composer_box"):
                 if st.session_state.chat_attached_filename:
                     fc1, fc2 = st.columns([5.0, 0.7])
                     fc1.markdown(
@@ -1483,9 +1550,9 @@ if not is_admin:
                         st.session_state.chat_attached_size_kb = 0.0
                         st.rerun()
 
-                in_att, in_txt, in_send = st.columns([0.65, 4.6, 0.95])
+                in_att, in_txt, in_send = st.columns([0.55, 4.85, 0.80])
                 with in_att:
-                    with st.popover("📎", help="Add photos & files"):
+                    with st.popover("", icon=":material/attach_file:", help="Add photos & files"):
                         chat_upload = st.file_uploader(
                             "Add photos & files · Upload from computer",
                             type=["png", "jpg", "jpeg", "pdf"],
@@ -1507,10 +1574,10 @@ if not is_admin:
                 user_msg_text = in_txt.text_input(
                     "Message",
                     key="chat_msg_input",
-                    placeholder="Ask about trip spend, daily caps, or attach a receipt photo with 📎...",
+                    placeholder="Type a message",
                     label_visibility="collapsed",
                 )
-                send_clicked = in_send.button("Send", key="chat_send_btn", type="primary", width="stretch")
+                send_clicked = in_send.button("➤", key="chat_send_btn", type="primary", width="stretch", help="Send message")
 
             q_input = None
             if st.session_state.pending_chip:
@@ -1522,8 +1589,8 @@ if not is_admin:
                     fname = st.session_state.chat_attached_filename or "receipt.png"
                     msg_lbl = (user_msg_text or "Analyze receipt photo").strip()
                     thumb_b = None
-                    if fname.lower().endswith((".png", ".jpg", ".jpeg")):
-                        thumb_b, _ = preprocess_receipt_image(raw_b)
+                    if fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+                        thumb_b, _, _ = preprocess_receipt_image(raw_b)
                     st.session_state.quick_prompt_used = True
                     st.session_state.chat_messages.append(
                         {
@@ -1532,39 +1599,51 @@ if not is_admin:
                             "image_bytes": thumb_b,
                         }
                     )
-                    audited = submit_image_audit(
-                        file_bytes=raw_b,
-                        filename=fname,
-                        employee_id=st.session_state.user_id,
-                        employee_grade=st.session_state.employee_level,
-                        city_tier=st.session_state.city_tier,
-                        trip_days=st.session_state.trip_days,
-                        trip_id=active_trip_id,
-                        trip_name=st.session_state.trip_name,
-                    )
-                    ext = audited["extracted_data"]
-                    aud = audited["audit_result"]
-                    if ext.get("is_blurry"):
+                    try:
+                        audited = submit_image_audit(
+                            file_bytes=raw_b,
+                            filename=fname,
+                            employee_id=st.session_state.user_id,
+                            employee_grade=st.session_state.employee_level,
+                            city_tier=st.session_state.city_tier,
+                            trip_days=st.session_state.trip_days,
+                            trip_id=active_trip_id,
+                            trip_name=st.session_state.trip_name,
+                        )
+                        ext = audited["extracted_data"]
+                        aud = audited["audit_result"]
+                        if ext.get("is_blurry"):
+                            st.session_state.chat_messages.append(
+                                {
+                                    "role": "assistant",
+                                    "content": "Photo is too blurry. Please upload a clear photo.",
+                                    "meta": f"Quality Check · Grade: {st.session_state.employee_level}",
+                                }
+                            )
+                        else:
+                            st.session_state.selected_claim_id = audited["claim_id"]
+                            reply_txt = (
+                                f"**{audited['claim_id']}** ({ext.get('merchant_name')}) → **{aud['status']}**  \n"
+                                f"Approved: **₹{aud['approved_amount']:,.2f}** | Deducted: **₹{aud['deducted_amount']:,.2f}**  \n"
+                                f"{audited['employee_response']} "
+                                + (" ".join(f"`[{r}]`" for r in aud["triggered_rules"]))
+                            )
+                            st.session_state.chat_messages.append(
+                                {
+                                    "role": "assistant",
+                                    "content": reply_txt,
+                                    "meta": f"Multimodal Receipt Audit · Grade: {st.session_state.employee_level} · Cost ₹{audited['ai_cost_inr']:.2f}",
+                                }
+                            )
+                    except Exception as exc:
+                        err_txt = str(exc)
+                        if not err_txt.startswith("Extraction failed"):
+                            err_txt = f"Extraction failed: {err_txt}"
                         st.session_state.chat_messages.append(
                             {
                                 "role": "assistant",
-                                "content": "Photo is too blurry. Please upload a clear photo.",
-                                "meta": f"Quality Check · Grade: {st.session_state.employee_level}",
-                            }
-                        )
-                    else:
-                        st.session_state.selected_claim_id = audited["claim_id"]
-                        reply_txt = (
-                            f"**{audited['claim_id']}** ({ext.get('merchant_name')}) → **{aud['status']}**  \n"
-                            f"Approved: **₹{aud['approved_amount']:,.2f}** | Deducted: **₹{aud['deducted_amount']:,.2f}**  \n"
-                            f"{audited['employee_response']} "
-                            + (" ".join(f"`[{r}]`" for r in aud["triggered_rules"]))
-                        )
-                        st.session_state.chat_messages.append(
-                            {
-                                "role": "assistant",
-                                "content": reply_txt,
-                                "meta": f"Multimodal Receipt Audit · Grade: {st.session_state.employee_level} · Cost ₹{audited['ai_cost_inr']:.2f}",
+                                "content": err_txt,
+                                "meta": f"Receipt Audit Error · Grade: {st.session_state.employee_level}",
                             }
                         )
                     st.session_state.chat_attached_filename = None
@@ -1585,30 +1664,7 @@ if not is_admin:
                 tier = st.session_state.city_tier
                 pol = fetch_policy()
 
-                if "spent" in low_q and "trip" in low_q:
-                    cat_totals: dict[str, float] = {}
-                    for c in claims_now:
-                        cat = c["extracted_data"]["category"]
-                        cat_totals[cat] = cat_totals.get(cat, 0.0) + c["extracted_data"]["total_amount"]
-                    tot_s = sum(c["extracted_data"]["total_amount"] for c in claims_now)
-                    tot_a = sum(c["audit_result"]["approved_amount"] for c in claims_now)
-                    tot_d = sum(c["audit_result"]["deducted_amount"] for c in claims_now)
-                    breakdown = ", ".join(f"{k}: ₹{v:,.0f}" for k, v in cat_totals.items()) or "None"
-                    ans = (
-                        f"**Cumulative Trip Spend ({st.session_state.trip_name}):**\n"
-                        f"- **Total Claimed:** ₹{tot_s:,.2f} across {len(claims_now)} claim(s)\n"
-                        f"- **Total Approved:** ₹{tot_a:,.2f}\n"
-                        f"- **Total Deducted:** ₹{tot_d:,.2f}\n"
-                        f"- **Category Breakdown:** {breakdown}"
-                    )
-                    st.session_state.chat_messages.append(
-                        {
-                            "role": "assistant",
-                            "content": ans,
-                            "meta": f"Live Trip Claims Grounding · Grade: {level} ({tier}) · ₹0.0000",
-                        }
-                    )
-                elif "why" in low_q and ("deduct" in low_q or "flag" in low_q) and claims_now:
+                if "why" in low_q and ("deduct" in low_q or "flag" in low_q) and claims_now:
                     flagged = [
                         c for c in claims_now if c["audit_result"]["status"] in ("FLAGGED", "PARTIALLY_APPROVED", "REJECTED")
                     ]

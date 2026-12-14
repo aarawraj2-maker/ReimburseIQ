@@ -167,7 +167,10 @@ class LLMClient:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=self.settings.GEMINI_API_KEY)
+        client = genai.Client(
+            api_key=self.settings.GEMINI_API_KEY,
+            http_options=types.HttpOptions(timeout=25_000),
+        )
         resp = client.models.generate_content(
             model=model,
             contents=user_prompt,
@@ -188,7 +191,7 @@ class LLMClient:
     ) -> tuple[str, int, int]:
         from groq import Groq
 
-        client = Groq(api_key=self.settings.GROQ_API_KEY)
+        client = Groq(api_key=self.settings.GROQ_API_KEY, timeout=25.0)
         resp = client.chat.completions.create(
             model=model,
             messages=[
@@ -212,6 +215,7 @@ class LLMClient:
         client = OpenAI(
             api_key=self.settings.OPENAI_COMPAT_API_KEY,
             base_url=self.settings.OPENAI_COMPAT_BASE_URL,
+            timeout=25.0,
         )
         resp = client.chat.completions.create(
             model=model,

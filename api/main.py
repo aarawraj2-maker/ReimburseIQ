@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from config.settings import get_settings
 from src.assistant_context import build_employee_assistant_context
-from src.audit_engine import ExpenseAuditEngine, get_sample_receipts
+from src.audit_engine import ExpenseAuditEngine, ReceiptExtractionError, get_sample_receipts
 from src.auth import AuthSession, create_access_token, verify_access_token
 from src.pipeline import ReimburseIQPipeline
 from src.te_assistant import ConversationalTEAssistant, TEChatRequest, TEChatResponse, TEContext
@@ -175,8 +175,11 @@ async def audit_submit_image(
         trip_id=trip_id,
         trip_name=trip_name,
     )
-    img_bytes = raw_bytes if fname.lower().endswith((".png", ".jpg", ".jpeg")) else None
-    return get_audit_engine().submit_claim(req, image_bytes=img_bytes, filename=fname)
+    img_bytes = raw_bytes if fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) else None
+    try:
+        return get_audit_engine().submit_claim(req, image_bytes=img_bytes, filename=fname)
+    except ReceiptExtractionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/audit/claims", response_model=list[AuditClaimRecord])

@@ -151,49 +151,109 @@ StandardCategory = Literal[
 class ReceiptLineItem(BaseModel):
     """Single extracted line item from a corporate receipt."""
 
+    date: str | None = None
+    description: str = Field(default="")
+    debit: float | None = None
+    credit: float | None = None
     item_name: str = Field(default="")
     item: str = Field(default="")
-    amount: float
+    amount: float = 0.0
     is_restricted: bool = False
 
     def model_post_init(self, __context: Any) -> None:
-        if self.item_name and not self.item:
-            self.item = self.item_name
-        elif self.item and not self.item_name:
-            self.item_name = self.item
+        label = self.description or self.item_name or self.item
+        if label:
+            self.description = label
+            self.item_name = label
+            self.item = label
+        if self.debit is not None and self.amount == 0.0:
+            self.amount = float(self.debit)
+        elif self.amount != 0.0 and self.debit is None and self.credit is None:
+            self.debit = float(self.amount)
 
 
 class ReceiptExtraction(BaseModel):
     """Constrained multimodal extraction schema (`temperature=0.0`, JSON mode)."""
 
+    merchant: str | None = None
     merchant_name: str | None = None
+    supplier_gstin: str | None = None
+    buyer_gstin: str | None = None
+    invoice_no: str | None = None
     invoice_number: str | None = None
+    invoice_date: str | None = None
     date: str | None = None
+    check_in: str | None = None
+    check_out: str | None = None
+    nights: int | None = None
     receipt_time: str | None = None
     category: StandardCategory = "INCIDENTALS"
+    city: str | None = None
     is_direct_company_billed: bool = False
     is_booking_screenshot_only: bool = False
     is_blurry: bool = False
     line_items: list[ReceiptLineItem] = Field(default_factory=list)
     subtotal: float = 0.0
+    tax_total: float | None = None
     tax_gst: float = 0.0
+    grand_total: float | None = None
     total_amount: float = 0.0
+    amount_in_words: str | None = None
+    refund_amount: float | None = None
     gstin: str | None = None
-    extraction_confidence: float = Field(default=0.95, ge=0.0, le=1.0)
+    extraction_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+
+    def model_post_init(self, __context: Any) -> None:
+        if self.merchant and not self.merchant_name:
+            self.merchant_name = self.merchant
+        elif self.merchant_name and not self.merchant:
+            self.merchant = self.merchant_name
+        if self.supplier_gstin and not self.gstin:
+            self.gstin = self.supplier_gstin
+        elif self.gstin and not self.supplier_gstin:
+            self.supplier_gstin = self.gstin
+        if self.invoice_no and not self.invoice_number:
+            self.invoice_number = self.invoice_no
+        elif self.invoice_number and not self.invoice_no:
+            self.invoice_no = self.invoice_number
+        if self.tax_total is not None and self.tax_gst == 0.0:
+            self.tax_gst = float(self.tax_total)
+        elif self.tax_gst != 0.0 and self.tax_total is None:
+            self.tax_total = float(self.tax_gst)
+        if self.grand_total is not None and self.total_amount == 0.0:
+            self.total_amount = float(self.grand_total)
+        elif self.total_amount != 0.0 and self.grand_total is None:
+            self.grand_total = float(self.total_amount)
+        # Normalize DD/MM/YYYY invoice_date -> YYYY-MM-DD date if needed
+        if self.invoice_date and not self.date:
+            d_txt = self.invoice_date.strip()
+            if "/" in d_txt and len(d_txt) == 10:
+                dd, mm, yyyy = d_txt.split("/", 2)
+                if len(yyyy) == 4:
+                    self.date = f"{yyyy}-{mm}-{dd}"
+            else:
+                self.date = d_txt
+        elif self.date and not self.invoice_date:
+            d_txt = self.date.strip()
+            if "-" in d_txt and len(d_txt) == 10:
+                yyyy, mm, dd = d_txt.split("-", 2)
+                if len(yyyy) == 4:
+                    self.invoice_date = f"{dd}/{mm}/{yyyy}"
 
 
 class ExtractedReceiptData(ReceiptExtraction):
     """Step-1 extracted fields enriched with deterministic math & metadata."""
 
     employee_grade: str | None = None
-    city: str | None = None
     city_tier: Literal["METRO", "NON_METRO", "TIER_1", "TIER_2", "TIER_3"] | None = None
     trip_days: int | None = Field(default=None, ge=1)
     math_verified: bool = True
     tampering_detected: bool = False
-    authenticity_score: float = Field(default=0.98, ge=0.0, le=1.0)
+    tampering_detector_ran: bool = False
+    authenticity_score: float | None = None
     blur_score: float | None = None
     needs_human_review: bool = False
+    check_statuses: dict[str, str] = Field(default_factory=dict)
 
 
 class AuditResult(BaseModel):
