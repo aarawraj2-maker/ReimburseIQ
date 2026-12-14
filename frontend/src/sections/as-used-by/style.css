@@ -1,0 +1,28 @@
+@keyframes as-used-by-used-by { to { translate: -50%; } }
+
+@scope (.as-used-by-root) {
+:scope { isolation: isolate; }
+:where(ol, ul) { list-style: revert; margin: revert; padding: revert; }
+:where(h1, h2, h3, h4, h5, h6) { font-size: revert; font-weight: revert; margin: revert; }
+:where(p, pre, figure, blockquote) { margin: revert; }
+:where(img, svg, video, canvas) { display: revert; max-width: revert; }
+
+* { box-sizing: border-box; }
+:scope { margin: 0; background: #fff; color: #18181b; font-family: -apple-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"; font-size: 16px; line-height: 24px; }
+.used-by { padding: 48px 0; border-bottom: 1px solid #e4e4e7; }
+.used-by h2 { margin: 0 0 32px; padding: 0 16px; text-align: center; font-size: 12px; font-weight: 600; line-height: 16px; letter-spacing: .3px; text-transform: uppercase; color: #52525b; }
+.logo-window { max-width: 1280px; margin: 0 auto; overflow: hidden; color: rgb(82 82 91 / .8); mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent); }
+.logo-track { display: flex; width: max-content; animation: as-used-by-used-by 60s linear infinite; }
+.logo-window:hover .logo-track { animation-play-state: paused; }
+.logo-list { display: flex; flex-shrink: 0; align-items: center; column-gap: 80px; padding: 0 80px 0 0; margin: 0; list-style: none; }
+.logo-list li { display: flex; }
+.logo-list svg { flex-shrink: 0; transition: color 300ms cubic-bezier(.4,0,.2,1); }
+.logo-list svg:hover { color: #18181b; }
+@media (max-width: 639px) { .logo-list { column-gap: 56px; padding-right: 56px; } }
+@media (prefers-reduced-motion: reduce) {
+  .logo-window { padding: 0 16px; mask-image: none; }
+  .logo-track { width: 100%; animation: none; }
+  .logo-list { width: 100%; flex-shrink: 1; flex-wrap: wrap; justify-content: center; row-gap: 32px; padding-right: 0; }
+  .logo-list[aria-hidden] { display: none; }
+}
+}
